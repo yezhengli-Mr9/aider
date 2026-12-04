@@ -30,19 +30,15 @@ class TestRepoMapQueries(unittest.TestCase):
         self.repo_map.TAGS_CACHE.close()
         self.directory.cleanup()
 
-    def test_reuses_query_across_python_files(self):
+    def test_reuses_query_across_files_and_source_changes(self):
+        examples = (
+            ("forecast.py", "forecast_five"),
+            ("demand.py", "demand"),
+            ("forecast.py", "forecast_seven"),
+        )
         with mock.patch("aider.repomap.Query", wraps=Query) as compile_query:
-            for name in ("temperature", "electricity"):
-                path = self.root / f"{name}.py"
-                path.write_text(f"def {name}(values):\n    return values[-7:]\n")
-                tags = list(self.repo_map.get_tags_raw(str(path), path.name))
-                self.assertIn(name, {t.name for t in tags if t.kind == "def"})
-        self.assertEqual(compile_query.call_count, 1)
-
-    def test_reused_query_captures_changed_source(self):
-        path = self.root / "forecast.py"
-        with mock.patch("aider.repomap.Query", wraps=Query) as compile_query:
-            for name in ("forecast_five", "forecast_seven"):
+            for filename, name in examples:
+                path = self.root / filename
                 path.write_text(f"def {name}(values):\n    return values[-7:]\n")
                 tags = list(self.repo_map.get_tags_raw(str(path), path.name))
                 self.assertEqual({t.name for t in tags if t.kind == "def"}, {name})
@@ -78,7 +74,10 @@ class TestRepoMapQueries(unittest.TestCase):
                     mock.patch.object(self.repo_map, "_run_captures", return_value=captures),
                 ):
                     tags = list(self.repo_map.get_tags_raw(str(path), path.name))
-                self.assertCountEqual([t.name for t in tags if t.kind == "def"], names)
+                self.assertCountEqual(
+                    [(t.name, t.line) for t in tags if t.kind == "def"],
+                    list(zip(names, (0, 3, 6))),
+                )
 
     def test_old_mtime_valid_capture_caches_are_not_reused(self):
         path = self.root / "forecast.py"
